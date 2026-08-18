@@ -1,11 +1,35 @@
 import streamlit as st
 import pandas as pd
+import pickle
 import joblib
 
 
-# ==============================
-# Page Configuration
-# ==============================
+# ==========================================
+# LOAD MODEL AND SCALER
+# ==========================================
+
+try:
+    try:
+        model = joblib.load("fraud_model.pkl")
+    except:
+        with open("fraud_model.pkl", "rb") as f:
+            model = pickle.load(f)
+
+    try:
+        scaler = joblib.load("scaler.pkl")
+    except:
+        with open("scaler.pkl", "rb") as f:
+            scaler = pickle.load(f)
+
+except Exception as e:
+    st.error("Could not load the model or scaler.")
+    st.error(str(e))
+    st.stop()
+
+
+# ==========================================
+# PAGE CONFIGURATION
+# ==========================================
 
 st.set_page_config(
     page_title="Fraud Detection System",
@@ -14,137 +38,195 @@ st.set_page_config(
 )
 
 
-# ==============================
-# Load Model
-# ==============================
-
-model = joblib.load("fraud_model.pkl")
-scaler = joblib.load("scaler.pkl")
-
-
-# ==============================
-# Title
-# ==============================
+# ==========================================
+# TITLE
+# ==========================================
 
 st.title("💳 Fraud Detection System")
 
 st.write(
-    "Enter transaction details to check whether "
-    "the transaction is normal or fraudulent."
+    "A Machine Learning system that predicts whether "
+    "a credit card transaction is Normal or Fraudulent."
 )
 
+st.divider()
 
-# ==============================
-# Input Fields
-# ==============================
 
-v1 = st.number_input("V1", value=0.0)
+# ==========================================
+# INPUT SECTION
+# ==========================================
 
-v2 = st.number_input("V2", value=0.0)
+st.subheader("🔍 Transaction Details")
 
-v3 = st.number_input("V3", value=0.0)
-
-v4 = st.number_input("V4", value=0.0)
+time_value = st.number_input(
+    "Transaction Time",
+    min_value=0.0,
+    value=0.0
+)
 
 amount = st.number_input(
-    "Amount",
+    "Transaction Amount",
     min_value=0.0,
     value=100.0
 )
 
 
-# ==============================
-# Prediction Button
-# ==============================
+# ==========================================
+# CHECK TRANSACTION
+# ==========================================
 
-if st.button("🔍 Check Transaction"):
+if st.button("🔎 Check Transaction", type="primary"):
 
-    # Scale Amount
-    scaled_amount = scaler.transform(
-        [[amount]]
-    )[0][0]
+    try:
+        # --------------------------------------
+        # Scale Amount
+        # --------------------------------------
+
+        scaled_amount = scaler.transform(
+            [[amount]]
+        )[0][0]
 
 
-    # Create input data
-    input_data = pd.DataFrame(
-        [[
-            0,          # Time
-            v1,
-            v2,
-            v3,
-            v4,
+        # --------------------------------------
+        # Create 30 input features
+        #
+        # Time
+        # V1 - V28
+        # scaled Amount
+        # --------------------------------------
+
+        input_values = [
+            time_value,
+
+            # V1 - V10
             0, 0, 0, 0, 0,
             0, 0, 0, 0, 0,
+
+            # V11 - V20
             0, 0, 0, 0, 0,
             0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
+
+            # V21 - V28
+            0, 0, 0, 0,
+            0, 0, 0, 0,
+
+            # Scaled Amount
             scaled_amount
-        ]],
-        columns=[
+        ]
+
+
+        # --------------------------------------
+        # Column names
+        # --------------------------------------
+
+        columns = [
             "Time",
-            "V1", "V2", "V3", "V4",
-            "V5", "V6", "V7", "V8", "V9",
-            "V10", "V11", "V12", "V13", "V14",
-            "V15", "V16", "V17", "V18", "V19",
-            "V20", "V21", "V22", "V23", "V24",
+
+            "V1", "V2", "V3", "V4", "V5",
+            "V6", "V7", "V8", "V9", "V10",
+
+            "V11", "V12", "V13", "V14", "V15",
+            "V16", "V17", "V18", "V19", "V20",
+
+            "V21", "V22", "V23", "V24",
             "V25", "V26", "V27", "V28",
+
             "Amount"
         ]
-    )
 
 
-    # ==============================
-    # Prediction
-    # ==============================
+        # --------------------------------------
+        # Create DataFrame
+        # --------------------------------------
 
-    prediction = model.predict(input_data)[0]
-
-    probability = model.predict_proba(input_data)[0]
-
-
-    fraud_probability = probability[1] * 100
-
-    normal_probability = probability[0] * 100
-
-
-    # ==============================
-    # Result
-    # ==============================
-
-    if prediction == 1:
-
-        st.error("🚨 Fraudulent Transaction")
-
-        st.write(
-            f"Fraud Probability: **{fraud_probability:.2f}%**"
-        )
-
-    else:
-
-        st.success("✅ Normal Transaction")
-
-        st.write(
-            f"Normal Probability: **{normal_probability:.2f}%**"
+        input_data = pd.DataFrame(
+            [input_values],
+            columns=columns
         )
 
 
-    # ==============================
-    # Probability Chart
-    # ==============================
+        # --------------------------------------
+        # Prediction
+        # --------------------------------------
 
-    chart_data = pd.DataFrame(
-        {
-            "Class": ["Normal", "Fraud"],
-            "Probability": [
-                normal_probability,
-                fraud_probability
-            ]
-        }
-    )
+        prediction = model.predict(input_data)[0]
 
-    st.bar_chart(
-        chart_data.set_index("Class")
-    )
+
+        # --------------------------------------
+        # Probability
+        # --------------------------------------
+
+        if hasattr(model, "predict_proba"):
+
+            probabilities = model.predict_proba(input_data)[0]
+
+            normal_probability = probabilities[0] * 100
+            fraud_probability = probabilities[1] * 100
+
+        else:
+
+            normal_probability = 0
+            fraud_probability = 0
+
+
+        # ======================================
+        # DISPLAY RESULT
+        # ======================================
+
+        st.divider()
+
+        st.subheader("📊 Prediction Result")
+
+
+        if prediction == 1:
+
+            st.error("🚨 FRAUDULENT TRANSACTION")
+
+        else:
+
+            st.success("✅ NORMAL TRANSACTION")
+
+
+        # --------------------------------------
+        # Probability display
+        # --------------------------------------
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.metric(
+                "Normal Probability",
+                f"{normal_probability:.2f}%"
+            )
+
+        with col2:
+            st.metric(
+                "Fraud Probability",
+                f"{fraud_probability:.2f}%"
+            )
+
+
+        # --------------------------------------
+        # Chart
+        # --------------------------------------
+
+        chart_data = pd.DataFrame(
+            {
+                "Class": ["Normal", "Fraud"],
+                "Probability": [
+                    normal_probability,
+                    fraud_probability
+                ]
+            }
+        )
+
+        st.bar_chart(
+            chart_data.set_index("Class")
+        )
+
+
+    except Exception as e:
+
+        st.error("❌ Prediction Error")
+
+        st.code(str(e))
